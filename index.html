@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🌿 Analisa Energi & Sustainability</title>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- XLSX + jsPDF + html2canvas -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  
+
+  <style>
+    body {
+      font-family: "Segoe UI", sans-serif;
+      background: #f5f9f7;
+      margin: 20px;
+      color: #333;
+    }
+    h1 {
+      color: #2e7d32;
+      text-align: center;
+    }
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+      padding: 20px;
+    }
+    input[type="file"] {
+      margin: 10px 0;
+      padding: 8px;
+    }
+    canvas {
+      margin: 20px 0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 20px;
+    }
+    th, td {
+      border: 1px solid #ccc;
+      padding: 8px;
+      text-align: center;
+    }
+    th {
+      background: #e8f5e9;
+    }
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 10px;
+      margin-top: 20px;
+      text-align: center;
+    }
+    .summary div {
+      background: #f1f8e9;
+      border-radius: 10px;
+      padding: 10px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+    }
+    .btn-export {
+      margin: 10px 5px;
+      background: linear-gradient(90deg, #2e7d32, #388e3c);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      cursor: pointer;
+      font-weight: 500;
+      transition: 0.2s;
+    }
+    .btn-export:hover {
+      background: linear-gradient(90deg, #1b5e20, #2e7d32);
+    }
+  </style>
+</head>
+<body>
+  <div class="container" id="reportSection">
+    <h1>🌿 Energi & Sustainability Dashboard</h1>
+
+    <input type="file" id="fileInput" accept=".csv,.xlsx,.xls">
+
+    <canvas id="energyChart" height="100"></canvas>
+
+    <div class="summary">
+      <div>Durasi Ukur (jam): <b id="waktu_ukur">0</b></div>
+      <div>Rata-rata Tegangan (V): <b id="avg_voltage">0</b></div>
+      <div>Rata-rata Arus (A): <b id="avg_current">0</b></div>
+      <div>Rata-rata Daya (W): <b id="avg_power">0</b></div>
+      <div>Total Energi (kWh): <b id="total_kwh">0</b></div>
+      <div>KWh per Jam: <b id="anal_kwh_hour">0</b></div>
+      <div>KWh per Hari (8 jam): <b id="anal_kwh_day">0</b></div>
+      <div>KWh per Bulan (22 hari): <b id="anal_kwh_month">0</b></div>
+    </div>
+
+    <table id="reportTable">
+      <thead>
+        <tr>
+          <th>Tanggal</th><th>Waktu</th><th>Freq (Hz)</th>
+          <th>Tegangan (V)</th><th>Arus (A)</th><th>Daya (W)</th>
+          <th>PF</th><th>Uunb</th><th>THD</th>
+          <th>WP+</th><th>Energi (kWh)</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div style="text-align:center; margin-top:20px;">
+    <button id="btnExportPDF" class="btn-export">📄 Unduh PDF</button>
+    <button id="btnExportXLSX" class="btn-export">📊 Unduh XLSX</button>
+  </div>
+
+  <script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const fileInput = document.getElementById("fileInput");
+    const tableBody = document.querySelector("#reportTable tbody");
+
+    const waktuUkur = document.getElementById("waktu_ukur");
+    const avgVoltage = document.getElementById("avg_voltage");
+    const avgCurrent = document.getElementById("avg_current");
+    const avgPower = document.getElementById("avg_power");
+    const totalKwh = document.getElementById("total_kwh");
+    const analKwhHour = document.getElementById("anal_kwh_hour");
+    const analKwhDay = document.getElementById("anal_kwh_day");
+    const analKwhMonth = document.getElementById("anal_kwh_month");
+
+    let parsedData = [];
+
+    fileInput.addEventListener("change", function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      const name = file.name.toLowerCase();
+
+      if (name.endsWith(".csv")) {
+        reader.onload = (evt) => parseCSV(evt.target.result);
+        reader.readAsText(file);
+      } else if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
+        reader.onload = (evt) => {
+          const data = new Uint8Array(evt.target.result);
+          const workbook = XLSX.read(data, { type: "array" });
+          const sheet = workbook.Sheets[workbook.SheetNames[0]];
+          const json = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+          parseExcel(json);
+        };
+        reader.readAsArrayBuffer(file);
+      } else {
+        alert("Gunakan file CSV/XLSX dari alat Hioki PQ3100.");
+      }
+    });
+
+    function parseCSV(text) {
+      const rows = text.split(/\r?\n/).filter(r => r.trim() !== "");
+      const headers = rows[0].split(",");
+      const idx = {
+        Date: headers.indexOf("Date"),
+        Time: headers.indexOf("Time"),
+        U: headers.indexOf("U12_rms_AVG"),
+        I: headers.indexOf("I1_rms_AVG"),
+        P: headers.indexOf("P_sum_AVG"),
+        F: headers.indexOf("Freq_AVG"),
+        WP: headers.indexOf("WP+"),
+        PF: headers.indexOf("PF_sum_AVG"),
+        Uunb: headers.indexOf("Uunb_AVG"),
+        THD: headers.indexOf("U12_thd-f_AVG"),
+      };
+
+      parsedData = rows.slice(1).map(r => {
+        const c = r.split(",");
+        return {
+          Date: c[idx.Date],
+          Time: c[idx.Time],
+          U12_rms_AVG: parseFloat(c[idx.U]) || 0,
+          I1_rms_AVG: parseFloat(c[idx.I]) || 0,
+          P_sum_AVG: parseFloat(c[idx.P]) || 0,
+          Freq_AVG: parseFloat(c[idx.F]) || 0,
+          WP: parseFloat(c[idx.WP]) || 0,
+          PF_sum_AVG: parseFloat(c[idx.PF]) || 0,
+          Uunb_AVG: parseFloat(c[idx.Uunb]) || 0,
+          U12_thd_f_AVG: parseFloat(c[idx.THD]) || 0
+        };
+      });
+      displayData();
+    }
+
+    function parseExcel(json) {
+      parsedData = json.map(row => ({
+        Date: row["Date"] || "",
+        Time: row["Time"] || "",
+        U12_rms_AVG: parseFloat(row["U12_rms_AVG"]) || 0,
+        I1_rms_AVG: parseFloat(row["I1_rms_AVG"]) || 0,
+        P_sum_AVG: parseFloat(row["P_sum_AVG"]) || 0,
+        Freq_AVG: parseFloat(row["Freq_AVG"]) || 0,
+        WP: parseFloat(row["WP+"]) || 0,
+        PF_sum_AVG: parseFloat(row["PF_sum_AVG"]) || 0,
+        Uunb_AVG: parseFloat(row["Uunb_AVG"]) || 0,
+        U12_thd_f_AVG: parseFloat(row["U12_thd-f_AVG"]) || 0
+      }));
+      displayData();
+    }
+
+    function displayData() {
+      tableBody.innerHTML = "";
+      parsedData.forEach(d => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${d.Date}</td>
+          <td>${d.Time}</td>
+          <td>${d.Freq_AVG.toFixed(2)}</td>
+          <td>${d.U12_rms_AVG.toFixed(2)}</td>
+          <td>${d.I1_rms_AVG.toFixed(2)}</td>
+          <td>${d.P_sum_AVG.toFixed(2)}</td>
+          <td>${d.PF_sum_AVG.toFixed(2)}</td>
+          <td>${d.Uunb_AVG.toFixed(2)}</td>
+          <td>${d.U12_thd_f_AVG.toFixed(2)}</td>
+          <td>${d.WP.toFixed(2)}</td>
+          <td>${(d.WP / 1000).toFixed(3)}</td>
+        `;
+        tableBody.appendChild(tr);
+      });
+      calculateSummary();
+      drawChart();
+    }
+
+    function calculateSummary() {
+      if (!parsedData.length) return;
+      const toNum = v => parseFloat(String(v).replace(",", ".")) || 0;
+      const whAwal = toNum(parsedData[0].WP);
+      const whAkhir = toNum(parsedData[parsedData.length - 1].WP);
+      const start = new Date(`${parsedData[0].Date} ${parsedData[0].Time}`);
+      const end = new Date(`${parsedData[parsedData.length - 1].Date} ${parsedData[parsedData.length - 1].Time}`);
+      const durasiJam = (end - start) / (1000 * 60 * 60);
+      const totalKwhVal = Math.abs(whAkhir - whAwal) / 1000;
+      const kwhPerJam = totalKwhVal / durasiJam;
+      const kwhPerHari = kwhPerJam * 8;
+      const kwhPerBulan = kwhPerHari * 22;
+      const avg = k => parsedData.reduce((s, d) => s + d[k], 0) / parsedData.length;
+
+      waktuUkur.textContent = durasiJam.toFixed(2);
+      avgVoltage.textContent = avg("U12_rms_AVG").toFixed(2);
+      avgCurrent.textContent = avg("I1_rms_AVG").toFixed(2);
+      avgPower.textContent = avg("P_sum_AVG").toFixed(2);
+      totalKwh.textContent = totalKwhVal.toFixed(3);
+      analKwhHour.textContent = kwhPerJam.toFixed(3);
+      analKwhDay.textContent = kwhPerHari.toFixed(3);
+      analKwhMonth.textContent = kwhPerBulan.toFixed(3);
+    }
+
+    function drawChart() {
+      const ctx = document.getElementById("energyChart").getContext("2d");
+      const labels = parsedData.map(d => d.Time);
+      const current = parsedData.map(d => d.I1_rms_AVG);
+      const energy = parsedData.map(d => d.WP / 1000);
+
+      new Chart(ctx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            { label: "Arus (A)", data: current, borderColor: "#388e3c", yAxisID: "yA" },
+            { label: "Energi (kWh)", data: energy, borderColor: "#0288d1", yAxisID: "yB" }
+          ]
+        },
+        options: {
+          responsive: true,
+          scales: {
+            yA: { type: "linear", position: "left", title: { display: true, text: "Arus (A)" } },
+            yB: { type: "linear", position: "right", title: { display: true, text: "Energi (kWh)" } }
+          },
+          plugins: { legend: { position: "bottom" } }
+        }
+      });
+    }
+
+    // === EXPORT PDF ===
+    document.getElementById("btnExportPDF").addEventListener("click", async () => {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF("p", "mm", "a4");
+      const area = document.getElementById("reportSection");
+      const canvas = await html2canvas(area, { scale: 2 });
+      const imgData = canvas.toDataURL("image/png");
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const imgWidth = pageWidth - 20;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      doc.text("Laporan Analisa Energi", 10, 10);
+      doc.addImage(imgData, "PNG", 10, 20, imgWidth, imgHeight);
+      doc.save("Laporan_Analisa_Energi.pdf");
+    });
+
+ // === EXPORT XLSX ===
+document.getElementById("btnExportXLSX").addEventListener("click", () => {
+  if (!parsedData.length) {
+    alert("Tidak ada data untuk diekspor!");
+    return;
+  }
+
+  // === Format Data Tabel ===
+  const formattedData = parsedData.map(d => ({
+    "Tanggal": d.Date,
+    "Waktu": d.Time,
+    "Freq (Hz)": d.Freq_AVG,
+    "Tegangan (V)": d.U12_rms_AVG,
+    "Arus (A)": d.I1_rms_AVG,
+    "Daya (W)": d.P_sum_AVG,
+    "PF": d.PF_sum_AVG,
+    "Uunb": d.Uunb_AVG,
+    "THD": d.U12_thd_f_AVG,
+    "WP+": d.WP,
+    "Energi (kWh)": (d.WP / 1000)
+  }));
+
+  const ws = XLSX.utils.json_to_sheet(formattedData, { origin: "A1" });
+
+  // === Styling Header ===
+  const range = XLSX.utils.decode_range(ws["!ref"]);
+  for (let C = range.s.c; C <= range.e.c; ++C) {
+    const cellAddress = XLSX.utils.encode_cell({ r: 0, c: C });
+    if (!ws[cellAddress]) continue;
+    ws[cellAddress].s = {
+      fill: { fgColor: { rgb: "6BBF59" } }, // hijau toska
+      font: { bold: true, color: { rgb: "FFFFFF" }, sz: 12 },
+      alignment: { horizontal: "center", vertical: "center" },
+      border: {
+        top: { style: "thin", color: { rgb: "CCCCCC" } },
+        bottom: { style: "thin", color: { rgb: "CCCCCC" } },
+        left: { style: "thin", color: { rgb: "CCCCCC" } },
+        right: { style: "thin", color: { rgb: "CCCCCC" } }
+      }
+    };
+  }
+
+  // === Tambah Ringkasan di Bawah Tabel ===
+  const lastRow = formattedData.length + 3;
+  const summary = [
+    ["Parameter", "Nilai"],
+    ["Durasi (jam)", waktuUkur.textContent],
+    ["Rata-rata Tegangan (V)", avgVoltage.textContent],
+    ["Rata-rata Arus (A)", avgCurrent.textContent],
+    ["Rata-rata Daya (W)", avgPower.textContent],
+    ["Total Energi (kWh)", totalKwh.textContent],
+    ["KWh / Jam", analKwhHour.textContent],
+    ["KWh / Hari", analKwhDay.textContent],
+    ["KWh / Bulan", analKwhMonth.textContent]
+  ];
+  XLSX.utils.sheet_add_aoa(ws, summary, { origin: `A${lastRow}` });
+
+  // === Styling Ringkasan ===
+  for (let i = 0; i < summary.length; i++) {
+    const rowIdx = lastRow - 1 + i;
+    const cellA = XLSX.utils.encode_cell({ r: rowIdx, c: 0 });
+    const cellB = XLSX.utils.encode_cell({ r: rowIdx, c: 1 });
+
+    ws[cellA].s = {
+      fill: { fgColor: { rgb: i === 0 ? "6BBF59" : "E2F0D9" } },
+      font: { bold: i === 0, color: { rgb: i === 0 ? "FFFFFF" : "000000" }, sz: 11 },
+      alignment: { horizontal: "left", vertical: "center" },
+      border: {
+        top: { style: "thin", color: { rgb: "AAAAAA" } },
+        bottom: { style: "thin", color: { rgb: "AAAAAA" } },
+        left: { style: "thin", color: { rgb: "AAAAAA" } },
+        right: { style: "thin", color: { rgb: "AAAAAA" } }
+      }
+    };
+    ws[cellB].s = {
+      fill: { fgColor: { rgb: i === 0 ? "6BBF59" : "E2F0D9" } },
+      font: { bold: i === 0, color: { rgb: i === 0 ? "FFFFFF" : "000000" }, sz: 11 },
+      alignment: { horizontal: "center", vertical: "center" },
+      border: {
+        top: { style: "thin", color: { rgb: "AAAAAA" } },
+        bottom: { style: "thin", color: { rgb: "AAAAAA" } },
+        left: { style: "thin", color: { rgb: "AAAAAA" } },
+        right: { style: "thin", color: { rgb: "AAAAAA" } }
+      }
+    };
+  }
+
+  // === Atur Lebar Kolom ===
+  ws["!cols"] = [
+    { wch: 12 }, // Tanggal
+    { wch: 10 }, // Waktu
+    { wch: 10 }, // Freq
+    { wch: 12 }, // Tegangan
+    { wch: 10 }, // Arus
+    { wch: 10 }, // Daya
+    { wch: 6 },  // PF
+    { wch: 8 },  // Uunb
+    { wch: 8 },  // THD
+    { wch: 8 },  // WP+
+    { wch: 14 }  // Energi
+  ];
+
+  // === Buat File ===
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Analisa Energi");
+  XLSX.writeFile(wb, "Laporan_Analisa_Energi_Sustainable.xlsx");
+});
+
+
+  });
+  </script>
+</body>
+</html>

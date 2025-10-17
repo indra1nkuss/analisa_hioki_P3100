@@ -1,0 +1,22 @@
+*{box-sizing:border-box}
+body{font-family:Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial; margin:0; background:#f6f8fb; color:#111827}
+header.company{display:flex;justify-content:space-between;align-items:flex-start;padding:18px;background:#0f172a;color:#fff}
+header.company h1{margin:0;font-size:18px}
+header .docinfo{opacity:0.9;font-size:13px;margin-top:6px}
+main{max-width:1100px;margin:18px auto;padding:12px}
+.controls{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.controls .left{display:flex;flex-direction:column;gap:8px}
+.controls .right{display:flex;gap:8px;flex-wrap:wrap}
+input[type=file]{padding:10px;border-radius:6px;border:1px dashed #cfe6ff;background:#fff}
+button{background:#0369a1;color:#fff;border:none;padding:8px 12px;border-radius:6px;cursor:pointer}
+button#clearBtn{background:#ef4444}
+.meta{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}
+.meta div{background:#fff;padding:8px;border-radius:6px;border:1px solid #eef4fb}
+.section-title{margin:8px 0}
+.table-wrap{overflow:auto;background:#fff;padding:8px;border-radius:6px;border:1px solid #eef4fb}
+table{width:100%;border-collapse:collapse}
+th,td{padding:8px;border:1px solid #e6eef8;text-align:center;font-size:13px}
+th{background:#0369a1;color:#fff}
+.summary{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+.analysis, .production{width:100%;max-width:600px;border-collapse:collapse;margin-top:8px}
+footer{text-align:center;padding:12px;color:#6b7280;font-size:13px;margin-top:12px}
